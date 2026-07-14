@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>零钱簿 · 本地微信支付账单分析</title>
+  <script>
+    document.documentElement.dataset.theme = localStorage.getItem('lqb-theme') ||
+      (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  </script>
+  <link rel="stylesheet" href="/static/style.css?v=0.4.0">
+  <script src="/static/echarts.min.js?v=0.1.0"></script>
+</head>
+<body>
+  <svg class="svg-sprite" aria-hidden="true">
+    <symbol id="i-ledger" viewBox="0 0 24 24"><path d="M5 3.5h12.5A1.5 1.5 0 0 1 19 5v15.5H6.5A2.5 2.5 0 0 1 4 18V4.5a1 1 0 0 1 1-1Z"/><path d="M7 3.5v17M10 8h6M10 12h6M10 16h4"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="m4 10 8-6 8 6v9a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1Z"/></symbol>
+    <symbol id="i-trend" viewBox="0 0 24 24"><path d="M4 19V5M4 19h16M7 15l4-5 3 3 5-7"/></symbol>
+    <symbol id="i-tag" viewBox="0 0 24 24"><path d="M4 4h7l9 9-7 7-9-9Z"/><circle cx="8" cy="8" r="1.2"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></symbol>
+    <symbol id="i-import" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 20h14"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 15.2A8 8 0 0 1 8.8 4 8 8 0 1 0 20 15.2Z"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v12M7 11l5 5 5-5M5 20h14"/></symbol>
+  </svg>
+
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark"><svg><use href="#i-ledger"/></svg></div>
+      <div><strong>零钱簿</strong><small>LOCAL LEDGER</small></div>
+    </div>
+    <nav class="nav" aria-label="主要导航">
+      <button class="nav-item active" data-page="overview"><svg><use href="#i-home"/></svg><span>账页总览</span></button>
+      <button class="nav-item" data-page="trends"><svg><use href="#i-trend"/></svg><span>收支趋势</span></button>
+      <button class="nav-item" data-page="categories"><svg><use href="#i-tag"/></svg><span>分类账</span></button>
+      <button class="nav-item" data-page="transactions"><svg><use href="#i-list"/></svg><span>全部流水</span></button>
+      <button class="nav-item" data-page="import"><svg><use href="#i-import"/></svg><span>导入与设置</span></button>
+    </nav>
+    <div class="privacy-note">
+      <span class="privacy-dot"></span>
+      <div><strong>只在这台电脑上</strong><small>账单不会上传到网络</small></div>
+    </div>
+  </aside>
+
+  <header class="mobile-header">
+    <div class="brand compact"><div class="brand-mark"><svg><use href="#i-ledger"/></svg></div><strong>零钱簿</strong></div>
+    <button id="mobile-menu" class="icon-btn" aria-label="打开导航">☰</button>
+  </header>
+
+  <main class="workspace">
+    <div class="top-actions">
+      <span id="data-period" class="data-period">等待第一笔账单</span>
+      <button id="theme-toggle" class="icon-btn" title="切换明暗主题"><svg><use href="#i-moon"/></svg></button>
+      <button class="button primary small" data-go="import"><svg><use href="#i-upload"/></svg>导入账单</button>
+    </div>
+
+    <section class="page active" id="page-overview">
+      <div class="page-heading">
+        <div><span class="eyebrow">OVERVIEW · 净消费口径</span><h1>这一页，钱去了哪里</h1></div>
+        <p>退款已抵扣，转账与红包不混入日常消费。</p>
+      </div>
+
+      <div id="empty-state" class="empty-state hidden">
+        <div class="empty-stamp">空账</div>
+        <div><h2>从一份微信账单开始</h2><p>支持 CSV、Excel 和带密码的 ZIP。原文件与密码都不会保存。</p></div>
+        <button class="button primary" data-go="import">导入第一份账单</button>
+        <button class="button ghost" id="load-demo">先看脱敏示例</button>
+      </div>
+
+      <div id="overview-content">
+        <section class="ledger-hero">
+          <button type="button" class="hero-main hero-main-link" id="month-net-link" title="查看本月消费明细">
+            <span class="metric-label">本月净消费</span>
+            <div class="money"><span>¥</span><strong id="month-net">0.00</strong></div>
+            <div id="month-change" class="change-pill">等待数据</div>
+            <span class="drill-hint">查看消费明细 →</span>
+          </button>
+          <div class="hero-rule"></div>
+          <dl class="hero-notes">
+            <div><dt>累计净消费</dt><dd id="net-total">¥0.00</dd></div>
+            <div><dt>已匹配退款</dt><dd id="refund-total">¥0.00</dd></div>
+            <div><dt>日均消费</dt><dd id="daily-average">¥0.00</dd></div>
+          </dl>
+          <div class="receipt-edge" aria-hidden="true"></div>
+        </section>
+
+        <section class="quick-grid">
+          <article class="quick-card"><span>非退款收入</span><strong id="income-total">¥0.00</strong><small>现金流入</small></article>
+          <article class="quick-card"><span>消费天数</span><strong id="active-days">0 天</strong><small>有消费记录的日期</small></article>
+          <article class="quick-card quick-card-largest">
+            <div class="quick-card-head"><span>最大消费</span><select id="largest-granularity" class="micro-select" aria-label="最大消费统计周期"><option value="transaction">单笔</option><option value="day">单日</option><option value="month">单月</option><option value="year">单年</option></select></div>
+            <button type="button" class="largest-open" id="largest-open" title="查看最大消费明细"><strong id="largest-amount">¥0.00</strong><small id="largest-name">—</small><span class="quick-drill">查看明细 →</span></button>
+          </article>
+          <article class="quick-card"><span>全部流水</span><strong id="total-count">0 笔</strong><small>含转账与资金流转</small></article>
+        </section>
+
+        <section class="overview-grid">
+          <article class="panel trend-panel">
+            <div class="panel-heading"><div><span class="panel-kicker">RANGE TRACE</span><h2>近期收支</h2></div><div class="overview-range"><span>近</span><select id="overview-count" class="micro-select" aria-label="近期收支数量"><option value="6">6</option><option value="8" selected>8</option><option value="12">12</option><option value="24">24</option></select><select id="overview-unit" class="micro-select" aria-label="近期收支单位"><option value="day">日</option><option value="week">周</option><option value="month" selected>月</option><option value="year">年</option></select><button class="text-button" data-go="trends">展开 →</button></div></div>
+            <div id="overview-trend" class="chart"></div>
+          </article>
+          <article class="panel category-panel">
+            <div class="panel-heading"><div><span class="panel-kicker">TOP CATEGORIES</span><h2>分类去向</h2></div><button class="text-button" data-go="categories">查看分类账 →</button></div>
+            <div id="category-mini" class="category-mini"></div>
+          </article>
+        </section>
+
+        <section class="panel recent-panel">
+          <div class="panel-heading"><div><span class="panel-kicker">RECENT ENTRIES</span><h2>最近入账</h2></div><button class="text-button" data-go="transactions">全部流水 →</button></div>
+          <div id="recent-list" class="ledger-list"></div>
+        </section>
+      </div>
+    </section>
+
+    <section class="page" id="page-trends">
+      <div class="page-heading"><div><span class="eyebrow">TRACE · 时间维度</span><h1>收支趋势</h1></div><p>收入与净消费分开记录，不让资金流动掩盖生活本身。</p></div>
+      <section class="panel">
+        <div class="panel-heading"><div><span class="panel-kicker">CASHFLOW</span><h2>趋势曲线</h2></div>
+          <div class="segmented" id="trend-granularity"><button data-value="day">日</button><button data-value="week">周</button><button class="active" data-value="month">月</button><button data-value="year">年</button></div>
+        </div>
+        <div id="trend-chart" class="chart large"></div>
+      </section>
+      <section class="panel heat-panel">
+        <div class="panel-heading"><div><span class="panel-kicker">DAILY IMPRINT</span><h2>消费热力账页</h2></div><select id="heat-year" class="select compact-select"></select></div>
+        <div id="heatmap-chart" class="chart heatmap"></div>
+      </section>
+      <section class="panel">
+        <div class="panel-heading"><div><span class="panel-kicker">PERSONAL FLOW</span><h2>人情往来</h2></div><span class="muted">默认不计入消费</span></div>
+        <div id="human-list" class="rank-list"></div>
+      </section>
+    </section>
+
+    <section class="page" id="page-categories">
+      <div class="page-heading"><div><span class="eyebrow">CATEGORIES · 消费构成</span><h1>分类账</h1></div><p>每一类都能追溯到原始流水，规则也由你掌控。</p></div>
+      <div class="category-layout">
+        <section class="panel"><div class="panel-heading"><div><span class="panel-kicker">SHARE</span><h2>消费占比</h2></div></div><div id="category-chart" class="chart large"></div></section>
+        <section class="panel"><div class="panel-heading"><div><span class="panel-kicker">LEDGER</span><h2>分类明细</h2></div></div><div id="category-ranks" class="rank-list"></div></section>
+      </div>
+      <section class="panel rules-panel">
+        <div class="panel-heading"><div><span class="panel-kicker">LOCAL RULES</span><h2>关键词规则</h2></div><button id="rebuild-rules" class="button ghost small">重新分类非手动记录</button></div>
+        <form id="rule-form" class="inline-form"><input name="keyword" placeholder="关键词，如：盒马" required><input name="category" placeholder="分类，如：购物" required><button class="button primary small">添加规则</button></form>
+        <div id="rules-list" class="rule-cloud"></div>
+      </section>
+    </section>
+
+    <section class="page" id="page-transactions">
+      <div class="page-heading"><div><span class="eyebrow">ENTRIES · 原始流水</span><h1>全部流水</h1></div><p>这里保留所有收入、支出与中性资金流。</p></div>
+      <section class="panel table-panel">
+        <div class="transaction-tools">
+          <label class="search-box"><svg><use href="#i-search"/></svg><input id="tx-search" placeholder="搜索对方、商品、交易单号"></label>
+          <select id="tx-direction" class="select"><option value="">全部收支</option><option value="expense">支出</option><option value="income">收入</option><option value="neutral">中性资金流</option></select>
+          <select id="tx-category" class="select"><option value="">全部分类</option></select>
+          <select id="tx-sort" class="select" aria-label="流水排序"><option value="time_desc">最新优先</option><option value="amount_desc">金额从高到低</option><option value="amount_asc">金额从低到高</option><option value="time_asc">最早优先</option></select>
+          <button id="tx-filter" class="button secondary small">筛选</button>
+          <a class="button ghost small" href="/api/export"><svg><use href="#i-download"/></svg>导出 CSV</a>
+        </div>
+        <div id="tx-scope" class="scope-banner hidden"><span id="tx-scope-label"></span><button type="button" id="tx-scope-clear">清除范围</button></div>
+        <div class="table-wrap"><table><thead id="tx-head"><tr><th data-sort-column="time" aria-sort="descending"><button type="button" class="sort-header" data-sort-field="time">时间 <span aria-hidden="true">↓</span></button></th><th>交易对方 / 商品</th><th>类型</th><th>分类</th><th>计入消费</th><th class="align-right" data-sort-column="amount" aria-sort="none"><button type="button" class="sort-header align-right" data-sort-field="amount">金额 <span aria-hidden="true">↕</span></button></th></tr></thead><tbody id="tx-body"></tbody></table></div>
+        <div class="pager"><button id="tx-prev" class="button ghost small">上一页</button><span id="tx-page">第 1 页</span><button id="tx-next" class="button ghost small">下一页</button></div>
+      </section>
+    </section>
+
+    <section class="page" id="page-import">
+      <div class="page-heading"><div><span class="eyebrow">IMPORT · 数据只进不出</span><h1>导入与设置</h1></div><p>上传仅发生在浏览器与本机程序之间。</p></div>
+      <div class="settings-grid">
+        <section class="panel import-panel">
+          <div class="panel-heading"><div><span class="panel-kicker">WECHAT BILL</span><h2>导入微信支付账单</h2></div></div>
+          <form id="import-form">
+            <label class="drop-zone" id="drop-zone">
+              <input type="file" id="bill-file" name="file" accept=".csv,.xlsx,.xlsm,.xls,.zip" required>
+              <div class="upload-seal"><svg><use href="#i-upload"/></svg></div>
+              <strong>把账单拖到这里</strong><span>或点击选择 CSV、Excel、ZIP 文件</span><small id="file-name">单个文件最大 50 MB</small>
+            </label>
+            <label class="field"><span>文件密码 <em>仅本次使用，不会保存</em></span><input type="password" name="password" autocomplete="off" placeholder="如果 ZIP 或 Excel 有密码，请填写微信提供的密码"></label>
+            <button class="button primary full" id="import-submit">开始导入</button>
+          </form>
+          <div id="import-result" class="result-box hidden"></div>
+          <details class="help-details"><summary>如何从微信导出账单？</summary><ol><li>打开微信支付的账单页面。</li><li>进入常见问题，选择“下载账单”。</li><li>选择“用于个人对账”，按时间范围申请。</li><li>下载收到的账单文件，并使用消息中的密码导入。</li></ol></details>
+        </section>
+        <section class="panel data-panel">
+          <div class="panel-heading"><div><span class="panel-kicker">LOCAL DATA</span><h2>数据维护</h2></div></div>
+          <div class="setting-row"><div><strong>备份数据库</strong><span>包含交易、手动分类和关键词规则</span></div><a href="/api/backup" class="button ghost small">下载备份</a></div>
+          <div class="setting-row"><div><strong>恢复数据库</strong><span>恢复前会自动保留当前数据库副本</span></div><label class="button ghost small file-button">选择备份<input id="restore-file" type="file" accept=".db"></label></div>
+          <div class="setting-row"><div><strong>演示数据</strong><span>完全虚构，可用于体验所有图表</span></div><button class="button ghost small" id="load-demo-settings">载入示例</button></div>
+          <div class="database-path"><span>数据库位置</span><code id="database-path">—</code></div>
+          <div class="danger-zone"><strong>清空全部交易</strong><p>分类规则会保留。输入“清空全部数据”后执行。</p><div class="inline-form"><input id="reset-confirm" placeholder="清空全部数据"><button id="reset-data" class="button danger small" type="button">彻底清空</button></div></div>
+        </section>
+      </div>
+      <footer class="app-footer"><strong>零钱簿 0.4.0</strong><span>本工具与微信官方无关联 · 数据仅存本机</span></footer>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="/static/app.js?v=0.4.0"></script>
+</body>
+</html>

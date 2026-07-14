@@ -1,0 +1,19 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+data/*.db
+data/*.db-*
+data/backups/
+# Never commit imported personal bills or local backups.
+*.csv
+*.xls
+*.xlsx
+*.xlsm
+*.zip
+*.db
+dist/
+build/
+*.spec
+.DS_Store
